@@ -27,3 +27,4 @@ the decision itself does not change.
 | [0006](0006-staff-users-get-global-board-access.md) | Staff users get access to all boards | Superseded by 0007 |
 | [0007](0007-staff-is-platform-admin-only.md) | Staff is a platform admin role, not a content role | Accepted |
 | [0008](0008-automation-loop-guard.md) | Run automations synchronously with a thread-local loop guard | Accepted |
+| [0009](0009-invite-by-email-only-finds-known-people.md) | Inviting by email only finds people the inviter already knows | Accepted |
