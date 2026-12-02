@@ -4,7 +4,9 @@ import logging
 import uuid
 from typing import TYPE_CHECKING
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from auth_api.views._helpers import revoke_all_refresh_tokens
 from boards_api.models import Board, BoardMember
 from teams_api.models import Team, TeamMember
@@ -13,6 +15,52 @@ if TYPE_CHECKING:
     from auth_api.models import User
 
 logger = logging.getLogger(__name__)
+
+
+def co_member_ids(user: User):
+    # Subqueries instead of joins: OR-ing joins over several to-many relations multiplies rows.
+    own_team_ids = TeamMember.objects.filter(user=user).values("team_id")
+    board_ids = list(
+        Board.objects.filter(
+            Q(created_by=user)
+            | Q(pk__in=BoardMember.objects.filter(user=user).values("board_id"))
+            | Q(team__in=own_team_ids)
+            | Q(team__created_by=user)
+        ).values_list("pk", flat=True)
+    )
+    # A team board is shared with its whole team, so the team of a shared board counts as shared too.
+    team_ids = list(
+        Team.objects.filter(
+            Q(created_by=user)
+            | Q(pk__in=own_team_ids)
+            | Q(pk__in=Board.objects.filter(pk__in=board_ids).values("team_id"))
+        ).values_list("pk", flat=True)
+    )
+    board_owner_ids = Board.objects.filter(pk__in=board_ids).values_list("created_by_id", flat=True)
+    board_member_ids = BoardMember.objects.filter(board_id__in=board_ids).values_list("user_id", flat=True)
+    team_owner_ids = Team.objects.filter(pk__in=team_ids).values_list("created_by_id", flat=True)
+    team_member_ids = TeamMember.objects.filter(team_id__in=team_ids).values_list("user_id", flat=True)
+    return (
+        get_user_model().objects.filter(
+            Q(pk__in=board_owner_ids)
+            | Q(pk__in=board_member_ids)
+            | Q(pk__in=team_owner_ids)
+            | Q(pk__in=team_member_ids)
+        )
+        .exclude(pk=user.pk)
+        .values_list("pk", flat=True)
+        .distinct()
+    )
+
+
+# Inviting by email only finds people the inviter already shares a board or team with,
+# so the answer cannot reveal whether an address is registered (ADR 0009). The inviter
+# stays findable so self-invites keep their specific answers.
+def invitable_users(inviter: User):
+    users = get_user_model().objects.filter(Q(pk__in=co_member_ids(inviter)) | Q(pk=inviter.pk))
+    if inviter.is_guest:
+        users = users.filter(is_guest=True)
+    return users
 
 
 def delete_account(user: User) -> None:

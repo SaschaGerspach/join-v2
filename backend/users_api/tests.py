@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from boards_api.models import Board, BoardMember
+from teams_api.models import Team, TeamMember
 
 User = get_user_model()
 
@@ -22,6 +23,14 @@ class UserListTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(response.data["results"][0]["email"], "b@example.com")
+
+    def test_list_includes_team_co_members(self):
+        teammate = User.objects.create_user(email="c@example.com", password="pass")
+        team = Team.objects.create(name="Team", created_by=self.user)
+        TeamMember.objects.create(team=team, user=teammate)
+        response = self.client.get(self.url)
+        emails = {u["email"] for u in response.data["results"]}
+        self.assertEqual(emails, {"b@example.com", "c@example.com"})
 
     def test_list_unauthenticated(self):
         self.client.force_authenticate(user=None)

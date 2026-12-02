@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from boards_api.models import Board, BoardMember
 from .models import Team, TeamMember
 
 User = get_user_model()
@@ -199,6 +200,12 @@ class TeamMembersTests(APITestCase):
     def url(self, pk):
         return f"/teams/{pk}/members/"
 
+    def known_user(self, email, inviter):
+        user = User.objects.create_user(email=email, password="pass")
+        shared = Board.objects.create(title="Shared", created_by=inviter)
+        BoardMember.objects.create(board=shared, user=user)
+        return user
+
     def test_list_members_includes_owner(self):
         response = self.client.get(self.url(self.team.pk))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -222,7 +229,7 @@ class TeamMembersTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_invite_member_as_owner(self):
-        new_user = User.objects.create_user(email="new@example.com", password="pass")
+        new_user = self.known_user("new@example.com", self.owner)
         response = self.client.post(self.url(self.team.pk), {"email": "new@example.com"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["email"], "new@example.com")
@@ -230,7 +237,7 @@ class TeamMembersTests(APITestCase):
         self.assertTrue(TeamMember.objects.filter(team=self.team, user=new_user).exists())
 
     def test_invite_member_as_admin(self):
-        User.objects.create_user(email="new2@example.com", password="pass")
+        self.known_user("new2@example.com", self.admin_user)
         self.client.force_authenticate(user=self.admin_user)
         response = self.client.post(self.url(self.team.pk), {"email": "new2@example.com"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -244,6 +251,29 @@ class TeamMembersTests(APITestCase):
     def test_invite_nonexistent_user(self):
         response = self.client.post(self.url(self.team.pk), {"email": "ghost@example.com"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_unknown_person_looks_like_unregistered_address(self):
+        unknown_response = self.client.post(self.url(self.team.pk), {"email": "outsider@example.com"}, format="json")
+        unregistered_response = self.client.post(self.url(self.team.pk), {"email": "ghost@example.com"}, format="json")
+        self.assertEqual(unknown_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(unregistered_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(unknown_response.data, unregistered_response.data)
+        self.assertFalse(TeamMember.objects.filter(team=self.team, user=self.outsider).exists())
+
+    def test_invite_person_known_via_board(self):
+        shared = Board.objects.create(title="Shared", created_by=self.outsider)
+        BoardMember.objects.create(board=shared, user=self.owner)
+        response = self.client.post(self.url(self.team.pk), {"email": "outsider@example.com"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(TeamMember.objects.filter(team=self.team, user=self.outsider).exists())
+
+    def test_invite_person_known_via_team(self):
+        other_team = Team.objects.create(name="Other", created_by=self.admin_user)
+        TeamMember.objects.create(team=other_team, user=self.owner)
+        TeamMember.objects.create(team=other_team, user=self.outsider)
+        response = self.client.post(self.url(self.team.pk), {"email": "outsider@example.com"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(TeamMember.objects.filter(team=self.team, user=self.outsider).exists())
 
     def test_invite_owner_as_member(self):
         response = self.client.post(self.url(self.team.pk), {"email": "owner@example.com"}, format="json")
@@ -263,7 +293,7 @@ class TeamMembersTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_invite_email_case_insensitive(self):
-        User.objects.create_user(email="case@example.com", password="pass")
+        self.known_user("case@example.com", self.owner)
         response = self.client.post(self.url(self.team.pk), {"email": "CASE@Example.COM"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 

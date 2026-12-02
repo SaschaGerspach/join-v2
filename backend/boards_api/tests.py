@@ -348,7 +348,9 @@ class BoardMemberRoleTests(APITestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_admin_can_invite(self):
-        User.objects.create_user(email="new@example.com", password="pass")
+        new_user = User.objects.create_user(email="new@example.com", password="pass")
+        shared = Board.objects.create(title="Shared", created_by=self.admin_user)
+        BoardMember.objects.create(board=shared, user=new_user)
         self.client.force_authenticate(user=self.admin_user)
         response = self.client.post(
             f"/boards/{self.board.pk}/members/",
@@ -394,6 +396,48 @@ class BoardMemberRoleTests(APITestCase):
             {"role": "superadmin"}, format="json"
         )
         self.assertEqual(response.status_code, 400)
+
+
+class BoardInviteByEmailTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(email="owner@example.com", password="pass")
+        self.stranger = User.objects.create_user(email="stranger@example.com", password="pass")
+        self.board = Board.objects.create(title="Board", created_by=self.owner)
+        self.client.force_authenticate(user=self.owner)
+
+    def invite(self, email):
+        return self.client.post(f"/boards/{self.board.pk}/members/", {"email": email}, format="json")
+
+    def test_unknown_person_looks_like_unregistered_address(self):
+        unknown_response = self.invite("stranger@example.com")
+        unregistered_response = self.invite("ghost@example.com")
+        self.assertEqual(unknown_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(unregistered_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(unknown_response.data, unregistered_response.data)
+        self.assertFalse(self.board.members.filter(user=self.stranger).exists())
+
+    def test_invite_person_known_via_board(self):
+        shared = Board.objects.create(title="Shared", created_by=self.stranger)
+        BoardMember.objects.create(board=shared, user=self.owner)
+        response = self.invite("stranger@example.com")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(self.board.members.filter(user=self.stranger).exists())
+
+    def test_invite_person_known_via_team(self):
+        team = Team.objects.create(name="Shared", created_by=self.owner)
+        TeamMember.objects.create(team=team, user=self.stranger)
+        response = self.invite("stranger@example.com")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(self.board.members.filter(user=self.stranger).exists())
+
+    def test_invite_person_who_reaches_a_shared_board_through_its_team(self):
+        lead = User.objects.create_user(email="lead@example.com", password="pass")
+        team = Team.objects.create(name="Team", created_by=lead)
+        TeamMember.objects.create(team=team, user=self.stranger)
+        team_board = Board.objects.create(title="Team board", created_by=lead, team=team)
+        BoardMember.objects.create(board=team_board, user=self.owner)
+        response = self.invite("stranger@example.com")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
 
 class BoardImportCSVTests(APITestCase):

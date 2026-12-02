@@ -11,6 +11,7 @@ from ..models import BoardMember
 from ..permissions import get_board_or_404, can_manage_members
 from audit_api.helpers import log_audit
 from ..serializers import BoardMemberInviteSerializer, BoardMemberSerializer, BoardMemberRoleSerializer
+from users_api.services import invitable_users
 
 User = get_user_model()
 
@@ -58,11 +59,16 @@ def board_members(request, pk):
     if email == request.user.email:
         return Response({"detail": "You cannot invite yourself."}, status=status.HTTP_400_BAD_REQUEST)
 
-    invitable = User.objects.filter(is_guest=True) if request.user.is_guest else User.objects.all()
     try:
-        invitee = invitable.get(email=email)
+        invitee = invitable_users(request.user).get(email=email)
     except User.DoesNotExist:
-        return Response({"detail": "No user found with that email."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            {
+                "detail": "No known person with this email address. Invite new people with the board's invite link.",
+                "code": "unknown_invitee",
+            },
+            status=status.HTTP_404_NOT_FOUND,
+        )
 
     _, created = BoardMember.objects.get_or_create(board=board, user=invitee)
     if not created:

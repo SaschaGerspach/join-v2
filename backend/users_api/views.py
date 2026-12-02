@@ -12,29 +12,13 @@ from auth_api.views._helpers import (
     revoke_all_refresh_tokens,
     set_refresh_cookie,
 )
-from boards_api.models import Board, BoardMember
+from boards_api.models import Board
 from config.serializers import DetailSerializer
 from audit_api.helpers import log_audit
 from .serializers import PublicUserSerializer, UserUpdateSerializer
-from .services import delete_account
+from .services import co_member_ids, delete_account
 
 User = get_user_model()
-
-
-def _co_member_ids(user):
-    board_ids = list(
-        Board.objects.filter(
-            Q(created_by=user) | Q(members__user=user)
-        ).values_list("pk", flat=True).distinct()
-    )
-    owner_ids = Board.objects.filter(pk__in=board_ids).values_list("created_by_id", flat=True)
-    member_ids = BoardMember.objects.filter(board_id__in=board_ids).values_list("user_id", flat=True)
-    return (
-        User.objects.filter(Q(pk__in=owner_ids) | Q(pk__in=member_ids))
-        .exclude(pk=user.pk)
-        .values_list("pk", flat=True)
-        .distinct()
-    )
 
 
 def _can_manage(actor, target):
@@ -62,7 +46,7 @@ def serialize_user(user):
 @extend_schema(responses={200: PublicUserSerializer(many=True)})
 @api_view(["GET"])
 def user_list(request):
-    allowed_ids = _co_member_ids(request.user)
+    allowed_ids = co_member_ids(request.user)
     users = User.objects.filter(pk__in=allowed_ids, is_active=True).order_by("id")
     paginator = _UserPagination()
     page = paginator.paginate_queryset(users, request)
@@ -90,12 +74,12 @@ def user_detail(request, pk):
         return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
     if request.method == "GET":
-        if user.pk != request.user.pk and user.pk not in set(_co_member_ids(request.user)):
+        if user.pk != request.user.pk and user.pk not in set(co_member_ids(request.user)):
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(serialize_user(user))
 
     # Same 404 as GET for users the actor cannot see, so write requests cannot probe user IDs.
-    if not (_can_manage(request.user, user) or request.user.is_staff or user.pk in set(_co_member_ids(request.user))):
+    if not (_can_manage(request.user, user) or request.user.is_staff or user.pk in set(co_member_ids(request.user))):
         return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
     if request.method == "PATCH":

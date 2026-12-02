@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from .models import Team, TeamMember
 from audit_api.helpers import log_audit
 from .serializers import TeamSerializer, TeamCreateSerializer, TeamMemberSerializer, InviteSerializer
+from users_api.services import invitable_users
 
 User = get_user_model()
 
@@ -131,11 +132,16 @@ def team_members(request, pk):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     email = serializer.validated_data["email"].strip().lower()
-    invitable = User.objects.filter(is_guest=True) if request.user.is_guest else User.objects.all()
     try:
-        user = invitable.get(email=email)
+        user = invitable_users(request.user).get(email=email)
     except User.DoesNotExist:
-        return Response({"detail": "User not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            {
+                "detail": "No known person with this email address. Invite new people to a board with its invite link first.",
+                "code": "unknown_invitee",
+            },
+            status=status.HTTP_404_NOT_FOUND,
+        )
 
     if user == team.created_by:
         return Response({"detail": "User is the team owner."}, status=status.HTTP_400_BAD_REQUEST)
