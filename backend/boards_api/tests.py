@@ -88,6 +88,14 @@ class BoardDetailTests(APITestCase):
         response = self.client.delete(self.url(self.board.pk))
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_foreign_board_looks_like_missing_board(self):
+        self.client.force_authenticate(user=self.other)
+        foreign_response = self.client.get(self.url(self.board.pk))
+        missing_response = self.client.get(self.url(99999))
+        self.assertEqual(foreign_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(missing_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(foreign_response.data, missing_response.data)
+
     def test_patch_board_invalid_color(self):
         response = self.client.patch(self.url(self.board.pk), {"color": "not-a-color"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
