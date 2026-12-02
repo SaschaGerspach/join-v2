@@ -74,7 +74,12 @@ export class TeamsPageComponent implements OnInit {
         this.inviteEmail = '';
         this.toast.show(this.translate.instant('TOAST.MEMBER_INVITED'));
       },
-      error: (err) => this.toast.show(err?.error?.detail ?? this.translate.instant('TOAST.FAILED_INVITE'), 'error'),
+      error: (err) => this.toast.show(
+        err?.error?.code === 'unknown_invitee'
+          ? this.translate.instant('TEAMS.UNKNOWN_INVITEE')
+          : err?.error?.detail ?? this.translate.instant('TOAST.FAILED_INVITE'),
+        'error',
+      ),
     });
   }
 

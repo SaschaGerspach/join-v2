@@ -105,7 +105,11 @@ export class BoardsPageComponent implements OnInit {
     this.inviteError.set('');
     this.api.inviteMember(board.id, this.inviteEmail().trim()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: m => { this.members.update(list => [...list, m]); this.inviteEmail.set(''); this.toast.show(this.translate.instant('TOAST.INVITATION_SENT')); },
-      error: (err) => this.inviteError.set(err?.error?.detail ?? this.translate.instant('TOAST.FAILED_INVITE')),
+      error: (err) => this.inviteError.set(
+        err?.error?.code === 'unknown_invitee'
+          ? this.translate.instant('BOARDS.UNKNOWN_INVITEE')
+          : err?.error?.detail ?? this.translate.instant('TOAST.FAILED_INVITE'),
+      ),
     });
   }
 
